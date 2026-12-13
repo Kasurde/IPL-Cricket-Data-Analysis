@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Large generated data (rebuild with: python run_project.py)
+data/raw/
+data/deliveries.csv
+data/*.db
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/

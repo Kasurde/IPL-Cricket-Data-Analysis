@@ -1,0 +1,197 @@
+/*
+  IPL Cricket Data Analysis — DAX measures
+  -----------------------------------------
+  How to use: in Power BI Desktop, select the table where you want the
+  measure to live (matches or deliveries), then Modelling > New measure
+  and paste one measure at a time. Create them in the order below —
+  later measures reuse earlier ones.
+
+  Tables expected: matches, deliveries, DimSeason, DimTeam, DimPhase
+  (see README_POWERBI.md for the data model and relationships).
+  Ball-by-ball measures filter innings <= 2 to exclude Super Overs.
+*/
+
+-- ===================== Match KPIs (table: matches) =====================
+
+Total Matches = COUNTROWS ( matches )
+
+Matches Decided =
+CALCULATE ( [Total Matches], matches[winner] <> BLANK () )
+
+Seasons Played = DISTINCTCOUNT ( matches[season] )
+
+Avg First Innings = AVERAGE ( matches[innings1_runs] )
+
+Bat First Wins =
+CALCULATE (
+    COUNTROWS ( matches ),
+    FILTER ( matches, matches[batting_first] = matches[winner] )
+)
+
+Bat First Win % = DIVIDE ( [Bat First Wins], [Matches Decided] )
+
+Chase Win % = 1 - [Bat First Win %]
+
+Toss Winner Win % =
+DIVIDE (
+    CALCULATE (
+        COUNTROWS ( matches ),
+        FILTER ( matches, matches[toss_winner] = matches[winner] )
+    ),
+    [Matches Decided]
+)
+
+Field First Win % =
+DIVIDE (
+    CALCULATE (
+        COUNTROWS ( matches ),
+        FILTER (
+            matches,
+            matches[toss_decision] = "field"
+                && matches[toss_winner] = matches[winner]
+        )
+    ),
+    CALCULATE ( [Matches Decided], matches[toss_decision] = "field" )
+)
+
+Bat First Decision Win % =
+DIVIDE (
+    CALCULATE (
+        COUNTROWS ( matches ),
+        FILTER (
+            matches,
+            matches[toss_decision] = "bat"
+                && matches[toss_winner] = matches[winner]
+        )
+    ),
+    CALCULATE ( [Matches Decided], matches[toss_decision] = "bat" )
+)
+
+/* Use in a bar chart grouped by matches[winner] */
+Titles =
+CALCULATE ( COUNTROWS ( matches ), matches[stage] = "Final" )
+
+/* Use in a table/bar chart grouped by DimTeam[team] */
+Team Matches =
+VAR TeamName = SELECTEDVALUE ( DimTeam[team] )
+RETURN
+    CALCULATE (
+        COUNTROWS ( matches ),
+        FILTER ( matches, matches[team1] = TeamName || matches[team2] = TeamName ),
+        matches[winner] <> BLANK ()
+    )
+
+Team Wins =
+VAR TeamName = SELECTEDVALUE ( DimTeam[team] )
+RETURN
+    CALCULATE ( COUNTROWS ( matches ), matches[winner] = TeamName )
+
+Team Win % = DIVIDE ( [Team Wins], [Team Matches] )
+
+/* Use in a table grouped by matches[player_of_match] */
+Player Of Match Awards = COUNTROWS ( matches )
+
+-- ===================== Ball-by-ball KPIs (table: deliveries) =====================
+
+Balls Bowled =
+CALCULATE ( COUNTROWS ( deliveries ), deliveries[innings] <= 2 )
+
+Legal Balls =
+CALCULATE ( SUM ( deliveries[legal_ball] ), deliveries[innings] <= 2 )
+
+Total Runs =
+CALCULATE ( SUM ( deliveries[total_runs] ), deliveries[innings] <= 2 )
+
+Run Rate = DIVIDE ( 6 * [Total Runs], [Legal Balls] )
+
+Sixes =
+CALCULATE ( SUM ( deliveries[is_six] ), deliveries[innings] <= 2 )
+
+Fours =
+CALCULATE ( SUM ( deliveries[is_boundary] ), deliveries[innings] <= 2 )
+
+Wickets =
+CALCULATE ( SUM ( deliveries[is_wicket] ), deliveries[innings] <= 2 )
+
+Dot Ball % =
+DIVIDE (
+    CALCULATE ( SUM ( deliveries[is_dot] ), deliveries[innings] <= 2 ),
+    [Balls Bowled]
+)
+
+Sixes Per Match = DIVIDE ( [Sixes], [Total Matches] )
+
+-- ===================== Batting (use grouped by deliveries[batter]) =====================
+
+Batter Runs =
+CALCULATE ( SUM ( deliveries[batter_runs] ), deliveries[innings] <= 2 )
+
+Balls Faced =
+CALCULATE ( SUM ( deliveries[ball_faced] ), deliveries[innings] <= 2 )
+
+Strike Rate = 100 * DIVIDE ( [Batter Runs], [Balls Faced] )
+
+Batter Dismissals =
+VAR PlayerName = SELECTEDVALUE ( deliveries[batter] )
+RETURN
+    CALCULATE (
+        COUNTROWS ( deliveries ),
+        REMOVEFILTERS ( deliveries[batter] ),
+        deliveries[player_dismissed] = PlayerName,
+        deliveries[innings] <= 2,
+        deliveries[dismissal_kind] <> "retired hurt"
+    )
+
+Batting Average = DIVIDE ( [Batter Runs], [Batter Dismissals] )
+
+Boundary Runs % =
+DIVIDE (
+    CALCULATE (
+        SUM ( deliveries[batter_runs] ),
+        deliveries[innings] <= 2,
+        deliveries[batter_runs] IN { 4, 6 }
+    ),
+    [Batter Runs]
+)
+
+-- ===================== Bowling (use grouped by deliveries[bowler]) =====================
+
+Bowler Wickets =
+CALCULATE ( SUM ( deliveries[bowler_wicket] ), deliveries[innings] <= 2 )
+
+Bowler Runs Conceded =
+CALCULATE ( SUM ( deliveries[bowler_runs] ), deliveries[innings] <= 2 )
+
+Overs Bowled = DIVIDE ( [Legal Balls], 6 )
+
+Economy = DIVIDE ( 6 * [Bowler Runs Conceded], [Legal Balls] )
+
+Bowling Strike Rate = DIVIDE ( [Legal Balls], [Bowler Wickets] )
+
+Bowling Average = DIVIDE ( [Bowler Runs Conceded], [Bowler Wickets] )
+
+-- ===================== Calculated tables (Modelling > New table) =====================
+
+/*
+DimSeason =
+SELECTCOLUMNS ( DISTINCT ( matches[season] ), "season", matches[season] )
+
+DimTeam =
+DISTINCT (
+    UNION (
+        SELECTCOLUMNS ( matches, "team", matches[team1] ),
+        SELECTCOLUMNS ( matches, "team", matches[team2] )
+    )
+)
+
+DimPhase =
+DATATABLE (
+    "phase", STRING,
+    "phase_order", INTEGER,
+    {
+        { "Powerplay", 1 },
+        { "Middle", 2 },
+        { "Death", 3 }
+    }
+)
+*/
